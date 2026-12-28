@@ -3,5 +3,5 @@
 
 💡原仓库位于`upstream-backup`分支,主分支为个人学习版本
 
-> 1. 理解`Unicode`编码[Understanding Unicode](./Notes/Byte-PairEncodingTokenizer/Unicode.md)
-> 
+> 1. Byte-Pair Encoding Tokenizer
+>     - `Unicode`[Unicode.md](./Notes/Byte-PairEncodingTokenizer/Unicode.md)
