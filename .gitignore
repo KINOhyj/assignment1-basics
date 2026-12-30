@@ -1,9 +1,5 @@
-# 原始仓库中我选择排除的内容
-/AGENTS.md    				# 原仓库中的AGENT.md针对于完成assignment过程，此处我不保留
-/CLAUDE.md  				# 同上AGENTS.md
-/CHANGELOG.md    			# 原仓库的变更记录，无需保留
-/make_submission.sh   		# 原仓库中的提交脚本，对于个人学习无需保留
-
-
 # 数据文件
 /data
+
+# 虚拟环境
+/.venv
