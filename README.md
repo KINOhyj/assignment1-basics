@@ -4,4 +4,5 @@
 💡原仓库位于`upstream-backup`分支,主分支为个人学习版本
 
 > 1. Byte-Pair Encoding Tokenizer
->     - `Unicode`[Unicode.md](./Byte-PairEncodingTokenizer/docs/Unicode.md)
+>     - `Unicode`[Unicode.md](./BytePairEncodingTokenizer/docs/Unicode.md)
+>     - `trainBPE`[trainBPE.md](./BytePairEncodingTokenizer/docs/trainBPE.md)

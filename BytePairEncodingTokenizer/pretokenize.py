@@ -2,18 +2,28 @@ import regex as re
 
 import os
 
+from itertools import repeat
+from collections import Counter
+from pathlib import Path
 from time import perf_counter_ns
 from typing import BinaryIO
+from concurrent.futures import ProcessPoolExecutor
 
 # 导入全局配置信息
 from config import ROOT_DIR, DATA_DIR, GPT_PAT
 
 
+# 导入全局工具函数
+from utils import record_duration, find_chunk_boundaries
 
+
+PROCESS_NUM = 12
+ROUND = 5
 
 
 # 可并行的预分词实现
-def pretokenize(text: str, special_tokens: list[str], record_duration: bool = False) -> dict[tuple[bytes], int]:
+@record_duration()
+def pretokenize(file_path: Path, start: int, end: int ,special_tokens: list[str]) -> dict[tuple[bytes], int]:
     """
     # 文本预分词(可并行)  
     ## 由于预分词和编码可以是一起的，所以我们就直接将预分词和编码合为一体吧，这样每一个线程返回的就都是字节串了！  
@@ -23,8 +33,11 @@ def pretokenize(text: str, special_tokens: list[str], record_duration: bool = Fa
     ## Return：  
     **dict[tuple[bytes], int]**: 预分词后的token频率统计字典
     """
-    # 如果启用计时，start_time则不为None
-    start_time = perf_counter_ns() if record_duration else None
+    # 读取该进程所处理的文件块
+    with open(file_path, mode="rb") as f:
+        f.seek(start)
+        text = f.read(end - start).decode(encoding="UTF-8")
+
     
     """
     首先去除文本中的特殊字符串,但是，值得注意的是，如果我们只是单纯地去除特殊token的话，那么两篇不同的文章就会被合并在一起
@@ -48,62 +61,45 @@ def pretokenize(text: str, special_tokens: list[str], record_duration: bool = Fa
         for seq in GPT_PAT.finditer(txt):
             seq = seq.group().encode(encoding="UTF-8")
             frequency[seq] = frequency.get(seq, 0) + 1    
-
-    if start_time:
-        print(f"[pretokenize]time cost:{((perf_counter_ns() - start_time) / 1000000)}ms")
         
     return frequency
 
 
-# 从原始仓库中借用的数据分块工具
-def find_chunk_boundaries(
-    file: BinaryIO,
-    desired_num_chunks: int,
-    split_special_token: bytes,
-) -> list[int]:
+@record_duration()
+# 实际调用并行进行预分词并汇总频率
+def pretokenize_parallelize(file_path: Path) -> dict[tuple[bytes], int]:
     """
-    Chunk the file into parts that can be counted independently.
-    May return fewer chunks if the boundaries end up overlapping.
+    # pretokenize_parallelize  
+    并行预分词
+    ## Params:  
+    - file: Path,用于指定要进行预分词的文件名
+    ## Return:  
+    - frequency: dict[tuple[bytes], int],返回预分词后统计出来的token频率字典
     """
-    assert isinstance(split_special_token, bytes), "Must represent special token as a bytestring"
+    """
+    在实际调用并行预分词时，我们需要先对数据文件进行分块处理，这样我们才能调用多个进程来分别进行处理不同的文件块
+    那么这里我们就使用原仓库附带的辅助函数`find_chunk_boundaries`
+    """
+    boundaries = []
+    with open(file_path, mode="rb") as f:
+        boundaries = find_chunk_boundaries(f, PROCESS_NUM * ROUND, b"<|endoftext|>")
+        print(boundaries)
+    if not boundaries or len(boundaries) != PROCESS_NUM * ROUND + 1:
+        print(f"[pretokenize_parallelize]: the result of find_chunk_boundaries of {file_path} is wrong, please check...")
+        return {}
 
-    # Get total file size in bytes
-    file.seek(0, os.SEEK_END)
-    file_size = file.tell()
-    file.seek(0)
 
-    chunk_size = file_size // desired_num_chunks
-
-    # Initial guesses for chunk boundary locations, uniformly spaced
-    # Chunks start on previous index, don't include last index
-    chunk_boundaries = [i * chunk_size for i in range(desired_num_chunks + 1)]
-    chunk_boundaries[-1] = file_size
-
-    mini_chunk_size = 4096  # Read ahead by 4k bytes at a time
-
-    for bi in range(1, len(chunk_boundaries) - 1):
-        initial_position = chunk_boundaries[bi]
-        file.seek(initial_position)  # Start at boundary guess
-        while True:
-            mini_chunk = file.read(mini_chunk_size)  # Read a mini chunk
-
-            # If EOF, this boundary should be at the end of the file
-            if mini_chunk == b"":
-                chunk_boundaries[bi] = file_size
-                break
-
-            # Find the special token in the mini chunk
-            found_at = mini_chunk.find(split_special_token)
-            if found_at != -1:
-                chunk_boundaries[bi] = initial_position + found_at
-                break
-            initial_position += mini_chunk_size
-
-    # Make sure all boundaries are unique, but might be fewer than desired_num_chunks
-    return sorted(set(chunk_boundaries))
+    frequency: Counter = Counter()
+    for r in range(ROUND):
+        starts = [boundaries[i] for i in range(r * PROCESS_NUM, (r + 1) * PROCESS_NUM)]
+        ends = [boundaries[i] for i in range(r * PROCESS_NUM + 1, (r + 1) * PROCESS_NUM + 1)]
+        with ProcessPoolExecutor(max_workers=PROCESS_NUM) as pool:
+            for res in pool.map(pretokenize, repeat(file_path), starts, ends, repeat(["<|endoftext|>"])):
+                frequency.update(Counter(res))
+    
+    return dict(frequency)
 
 
 
 if __name__ == "__main__":
-    freq = pretokenize("我是中国人，我爱中国.<|EndOfText|>Tom went school", ["<|EndOfText|>"], record_duration=True)
-    print(freq)
+    res = pretokenize_parallelize(DATA_DIR / "TinyStoriesV2-GPT4-train.txt")
