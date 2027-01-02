@@ -1,6 +1,7 @@
 import functools
 import logging
 import os
+import heapq
 
 from time import perf_counter_ns
 from typing import BinaryIO
@@ -67,3 +68,43 @@ def find_chunk_boundaries(
 
     # Make sure all boundaries are unique, but might be fewer than desired_num_chunks
     return sorted(set(chunk_boundaries))
+
+
+# 自定义一个最大堆，用于存放pair频率，确保能够高效率取出频率最高的pair
+class MaxHeapItem(object):
+    __slots__ = ("freq", "pair")    # 告诉python这个类中只有两个成员，防止其浪费内存空间
+    def __init__(self, freq: int, pair: tuple[bytes, bytes]):
+        self.freq = freq
+        self.pair = pair
+        
+
+    def __lt__(self, other: "MaxHeapItem") -> bool:
+        if self.freq != other.freq:
+            return self.freq > other.freq
+        else:
+            return self.pair > other.pair
+
+
+class MaxHeap(object):
+    __slots__ = ("heap", "_repr_dict")
+
+    def __init__(self, frequency: dict[tuple[bytes, bytes], int]):
+        self.heap = [MaxHeapItem(v, k) for k, v in frequency.items()]
+        heapq.heapify(self.heap)
+
+
+    def pop(self) -> MaxHeapItem:
+        return heapq.heappop(self.heap)
+
+
+    def push(self, item: MaxHeapItem):
+        heapq.heappush(self.heap)
+
+
+    def __len__(self) -> int:
+        return len(self.heap)
+
+
+    def __repr__(self):
+        self._repr_dict = {self.heap[i].pair: self.heap[i].freq for i in range(len(self.heap))}
+        return f"{self._repr_dict}"

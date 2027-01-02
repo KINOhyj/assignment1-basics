@@ -17,12 +17,11 @@ from config import ROOT_DIR, DATA_DIR, GPT_PAT
 from utils import record_duration, find_chunk_boundaries
 
 
-PROCESS_NUM = 12
+PROCESS_NUM = 10
 ROUND = 5
 
 
 # 可并行的预分词实现
-@record_duration()
 def pretokenize(file_path: Path, start: int, end: int ,special_tokens: list[str]) -> dict[tuple[bytes], int]:
     """
     # 文本预分词(可并行)  
@@ -67,7 +66,12 @@ def pretokenize(file_path: Path, start: int, end: int ,special_tokens: list[str]
 
 @record_duration()
 # 实际调用并行进行预分词并汇总频率
-def pretokenize_parallelize(file_path: Path) -> dict[tuple[bytes], int]:
+def pretokenize_parallelize(
+    file_path: Path,
+    process_num: int = PROCESS_NUM,
+    rounds: int = ROUND,
+    record_duration: bool = False
+) -> dict[tuple[bytes], int]:
     """
     # pretokenize_parallelize  
     并行预分词
@@ -80,23 +84,26 @@ def pretokenize_parallelize(file_path: Path) -> dict[tuple[bytes], int]:
     在实际调用并行预分词时，我们需要先对数据文件进行分块处理，这样我们才能调用多个进程来分别进行处理不同的文件块
     那么这里我们就使用原仓库附带的辅助函数`find_chunk_boundaries`
     """
+    print(f"[pretokenize_parallelize]:Begin PROCESS:{process_num}, ROUNDS:{ROUND}")
     boundaries = []
     with open(file_path, mode="rb") as f:
-        boundaries = find_chunk_boundaries(f, PROCESS_NUM * ROUND, b"<|endoftext|>")
-        print(boundaries)
-    if not boundaries or len(boundaries) != PROCESS_NUM * ROUND + 1:
+        boundaries = find_chunk_boundaries(f, process_num * rounds, b"<|endoftext|>")
+    if not boundaries or len(boundaries) != process_num * rounds + 1:
         print(f"[pretokenize_parallelize]: the result of find_chunk_boundaries of {file_path} is wrong, please check...")
         return {}
 
 
     frequency: Counter = Counter()
-    for r in range(ROUND):
-        starts = [boundaries[i] for i in range(r * PROCESS_NUM, (r + 1) * PROCESS_NUM)]
-        ends = [boundaries[i] for i in range(r * PROCESS_NUM + 1, (r + 1) * PROCESS_NUM + 1)]
-        with ProcessPoolExecutor(max_workers=PROCESS_NUM) as pool:
+    for r in range(rounds):
+        start_time = perf_counter_ns() if record_duration else None
+        starts = [boundaries[i] for i in range(r * process_num, (r + 1) * process_num)]
+        ends = [boundaries[i] for i in range(r * process_num + 1, (r + 1) * process_num + 1)]
+        with ProcessPoolExecutor(max_workers=process_num) as pool:
             for res in pool.map(pretokenize, repeat(file_path), starts, ends, repeat(["<|endoftext|>"])):
                 frequency.update(Counter(res))
-    
+
+        if start_time:
+            print(f"[pretokenize_parallelize]:ROUND {r},time cost {(perf_counter_ns() - start_time) / 1e6} ms")
     return dict(frequency)
 
 

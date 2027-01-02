@@ -98,11 +98,11 @@ initial_position += mini_chunk_size
 > 对上了，这个best_pair就是本轮要合并的赢家。  
 > 4. **把赢家记进merges和vocab**：  
 > 假设赢家是(b"l", b"o")，拼成新token b"lo"：  
->     merges.append((b"l", b"o"))  
->     vocab[新ID] = b"lo"  
+> `merges.append((b"l", b"o"))`  
+> `vocab[新ID] = b"lo"`  
 > 5. **局部更新受影响的词，然后回到第3步**：  
 > 去pair_to_words[(b"l", b"o")]里查出包含它的那几个词,对每个词做三件事：  
 > - 旧账清零：把这个词合并前的所有相邻pair从pair_counts里减去它的词频。  
 > - 原地合并：把这个词里的 b"l", b"o" 替换成 b"lo"。
 > - 记上新账：把合并后新序列里的相邻pair加回pair_counts和pair_to_words，并把频次发生变化的pair压进最大堆heap。
-> 做完后回到第3步，一直循环到len(vocab) == vocab_size（或没有可合并的 pair）就大功告成了。
+> 做完后回到第3步，一直循环到`len(vocab) == vocab_size`（或没有可合并的 pair）就大功告成了。
